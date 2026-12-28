@@ -1,4 +1,4 @@
--- iWiseeHUB Lite | Mud Fishing. Copy everything, last line: -- END iWiseeHUB
+-- iWiseeHUB | Mud Fishing. Copy everything, last line: -- END iWiseeHUB
 local env = _G
 if getgenv then env = getgenv() end
 if env.IWISEE_UNLOAD then pcall(env.IWISEE_UNLOAD) end
@@ -20,92 +20,211 @@ Fish = false, Bubbles = true, GoZone = true, Walk = true, Equip = false, Sell = 
 Collect = false, CollectEvery = 15, Upgrade = false, Aquarium = true,
 Drink = false, Basket = false, Zone = false, Daily = false, Index = false, AntiAFK = true,
 }
-local Act = {} -- filled in by the features further down
+local Act = {}
+local notice, noticeAt = "", -100
+local problem = nil
+local function toast(head, message)
+notice, noticeAt = head .. ": " .. message, os.clock()
+end
 local WHITE = Color3.fromRGB(255, 255, 255)
-local BLACK = Color3.fromRGB(0, 0, 0)
-local GREY = Color3.fromRGB(90, 90, 90)
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "iWiseeHub"
-Gui.ResetOnSpawn = false
-Gui.DisplayOrder = 999999
-Gui.Parent = LP:WaitForChild("PlayerGui")
+local BLACK = Color3.fromRGB(8, 8, 10)
+local CARD = Color3.fromRGB(18, 18, 22)
+local OFF = Color3.fromRGB(44, 44, 52)
+local SOFT = Color3.fromRGB(140, 140, 152)
+local function set(o, key, value)
+pcall(function() o[key] = value end)
+end
+local function new(class, parent, props)
+local o = Instance.new(class)
+for key, value in pairs(props) do set(o, key, value) end
+o.Parent = parent
+return o
+end
+local function corner(o, radius)
+pcall(function() new("UICorner", o, { CornerRadius = UDim.new(0, radius) }) end)
+end
+local function stroke(o, fade, width)
+pcall(function()
+local s = Instance.new("UIStroke")
+set(s, "Color", WHITE)
+set(s, "Transparency", fade)
+set(s, "Thickness", width or 1)
+pcall(function() s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+s.Parent = o
+end)
+end
+local function frame(parent, x, y, w, h, color, radius)
+local f = new("Frame", parent, {
+Position = UDim2.new(0, x, 0, y), Size = UDim2.new(0, w, 0, h),
+BackgroundColor3 = color or BLACK, BorderSizePixel = 0,
+})
+if radius then corner(f, radius) end
+return f
+end
+local function text(parent, x, y, w, h, content, size, color, class)
+local o = new(class or "TextLabel", parent, {
+Position = UDim2.new(0, x, 0, y), Size = UDim2.new(0, w, 0, h),
+BackgroundTransparency = 1, BorderSizePixel = 0, Text = content,
+TextColor3 = color or WHITE, TextSize = size, Font = Enum.Font.GothamBold,
+TextXAlignment = Enum.TextXAlignment.Left,
+})
+return o
+end
+local function italic(o, content)
+pcall(function() o.RichText = true end)
+local ok, rich = pcall(function() return o.RichText end)
+o.Text = (ok and rich == true) and ("<i>" .. content .. "</i>") or content
+end
+local function button(parent, x, y, w, h, content, size, radius)
+local b = new("TextButton", parent, {
+Position = UDim2.new(0, x, 0, y), Size = UDim2.new(0, w, 0, h),
+BackgroundColor3 = CARD, BorderSizePixel = 0, AutoButtonColor = false,
+Text = content, TextColor3 = WHITE, TextSize = size, Font = Enum.Font.GothamBold,
+})
+corner(b, radius or 8)
+return b
+end
+local function isPress(i)
+return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
+end
+local function draggable(handle, target)
+local held, from, origin, moved = nil, nil, nil, false
+connect(handle.InputBegan, function(i)
+if isPress(i) then
+held, from, origin, moved = i, i.Position, target.Position, false
+end
+end)
+connect(UIS.InputChanged, function(i)
+if not held then return end
+if i == held or (held.UserInputType == Enum.UserInputType.MouseButton1
+and i.UserInputType == Enum.UserInputType.MouseMovement) then
+local dx, dy = i.Position.X - from.X, i.Position.Y - from.Y
+if math.abs(dx) > 7 or math.abs(dy) > 7 then moved = true end
+if moved then
+target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + dx, origin.Y.Scale, origin.Y.Offset + dy)
+end
+end
+end)
+connect(UIS.InputEnded, function(i)
+if held and (i == held or i.UserInputType == Enum.UserInputType.MouseButton1) then held = nil end
+end)
+return function() return moved end
+end
+local function screen(name, order)
+local g = new("ScreenGui", LP:WaitForChild("PlayerGui"), {
+Name = name, ResetOnSpawn = false, DisplayOrder = order, IgnoreGuiInset = true,
+})
+return g
+end
+local WIDTH, HEIGHT, INNER = 420, 302, 396
+local Gui = screen("iWiseeHub", 999999)
+local loadingGui = nil
 env.IWISEE_UNLOAD = function()
 running = false
 for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
 pcall(function() Gui:Destroy() end)
+pcall(function() loadingGui:Destroy() end)
 end
-local function make(class, parent, x, y, w, h, text)
-local o = Instance.new(class)
-o.Position = UDim2.new(0, x, 0, y)
-o.Size = UDim2.new(0, w, 0, h)
-o.BackgroundColor3 = BLACK
-o.BorderColor3 = GREY
-if text then
-o.Text = text
-o.TextColor3 = WHITE
-o.TextSize = 12
-o.Font = Enum.Font.GothamBold
-o.TextWrapped = true
+local window = frame(Gui, 0, 0, WIDTH, HEIGHT, BLACK, 14)
+window.Visible = false
+set(window, "AnchorPoint", Vector2.new(0.5, 0.5))
+window.Position = UDim2.new(0.5, 0, 0.5, 0)
+set(window, "Active", true)
+stroke(window, 0.72)
+pcall(function()
+local view = workspace.CurrentCamera.ViewportSize
+local scale = math.min(1, (view.X - 16) / WIDTH, (view.Y - 60) / HEIGHT)
+if scale < 1 and scale > 0.4 then new("UIScale", window, { Scale = scale }) end
+end)
+local header = frame(window, 0, 0, WIDTH, 48)
+header.BackgroundTransparency = 1
+set(header, "Active", true)
+local logo = frame(header, 12, 10, 30, 30, WHITE, 8)
+local mark = text(logo, 0, 0, 30, 30, "iW", 14, BLACK)
+mark.TextXAlignment = Enum.TextXAlignment.Center
+italic(mark, "iW")
+italic(text(header, 52, 9, 220, 18, "iWiseeHUB", 17), "iWiseeHUB")
+text(header, 52, 28, 220, 12, "M U D   F I S H I N G", 9, SOFT)
+local hideButton = button(header, WIDTH - 72, 11, 28, 26, "—", 13)
+local closeButton = button(header, WIDTH - 40, 11, 28, 26, "×", 17)
+stroke(hideButton, 0.85)
+stroke(closeButton, 0.85)
+draggable(header, window)
+local line = frame(window, 12, 48, INNER, 1, WHITE)
+line.BackgroundTransparency = 0.82
+pcall(function()
+new("UIGradient", line, { Transparency = NumberSequence.new({
+NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+}) })
+end)
+local tabBar = frame(window, 12, 56, INNER, 28, CARD, 9)
+local pages, tabs = {}, {}
+local function selectTab(name)
+for key, page in pairs(pages) do
+local on = key == name
+page.Visible = on
+tabs[key].BackgroundColor3 = on and WHITE or CARD
+tabs[key].TextColor3 = on and BLACK or SOFT
 end
-o.Parent = parent
-return o
 end
-local window = make("Frame", Gui, 0, 0, 360, 312)
-window.Position = UDim2.new(0.5, -180, 0.5, -156)
-window.BorderColor3 = WHITE
-window.Active = true
-local title = make("TextLabel", window, 8, 4, 270, 24, "iWiseeHUB  |  MUD FISHING")
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.BorderSizePixel = 0
-title.Active = true
-local hideButton = make("TextButton", window, 294, 4, 28, 24, "-")
-local closeButton = make("TextButton", window, 326, 4, 28, 24, "X")
-local floating = make("TextButton", Gui, 10, 0, 46, 46, "iW")
-floating.Position = UDim2.new(0, 10, 0.4, 0)
-floating.BorderColor3 = WHITE
-floating.TextSize = 16
-floating.Visible = false
-local status = make("TextLabel", window, 8, 32, 344, 52, "Window ready. Loading features...")
-status.TextSize = 11
-status.Font = Enum.Font.Gotham
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.TextYAlignment = Enum.TextYAlignment.Top
-local notice, noticeAt = "", -100
-local function toast(head, message)
-notice, noticeAt = head .. ": " .. message, os.clock()
+for i, name in ipairs({ "FARM", "SHOP", "COLLECT", "INFO" }) do
+local b = button(tabBar, 3 + (i - 1) * 98, 3, 96, 22, name, 10, 7)
+tabs[name] = b
+local page = frame(window, 12, 92, INNER, 180)
+page.BackgroundTransparency = 1
+pages[name] = page
+connect(b.MouseButton1Click, function() selectTab(name) end)
 end
-local TOGGLES = {
-{ "Auto Fishing", "Fish" }, { "Auto Equip Best", "Equip" },
-{ "Auto Sell All", "Sell" }, { "Auto Upgrade Plot", "Upgrade" },
-{ "Auto Collect Cash", "Collect" }, { "Auto Claim Daily", "Daily" },
-{ "Auto Buy Drink", "Drink" }, { "Auto Buy Basket", "Basket" },
-{ "Auto Claim Index", "Index" }, { "Auto Buy Zone", "Zone" },
-}
-for i, entry in ipairs(TOGGLES) do
-local name, key = entry[1], entry[2]
-local x = (i % 2 == 1) and 8 or 182
-local y = 90 + math.floor((i - 1) / 2) * 30
-local b = make("TextButton", window, x, y, 170, 26, "")
+local function toggle(page, row, title, hint, key)
+local card = button(pages[page], 0, (row - 1) * 45, INNER, 40, "", 1, 9)
+stroke(card, 0.9)
+text(card, 12, 6, 300, 15, title, 12)
+local sub = text(card, 12, 22, 300, 12, hint, 9, SOFT)
+set(sub, "Font", Enum.Font.Gotham)
+local track = frame(card, INNER - 52, 11, 38, 18, OFF, 9)
+local knob = frame(track, 2, 2, 14, 14, SOFT, 7)
 local function paint()
 local on = State[key]
-b.Text = name .. " : " .. (on and "ON" or "OFF")
-b.BackgroundColor3 = on and WHITE or BLACK
-b.TextColor3 = on and BLACK or WHITE
+track.BackgroundColor3 = on and WHITE or OFF
+knob.BackgroundColor3 = on and BLACK or SOFT
+local goal = UDim2.new(0, on and 22 or 2, 0, 2)
+local ok = pcall(function()
+game:GetService("TweenService"):Create(knob, TweenInfo.new(0.15), { Position = goal }):Play()
+end)
+if not ok then knob.Position = goal end
 end
 paint()
-connect(b.MouseButton1Click, function()
+connect(card.MouseButton1Click, function()
 State[key] = not State[key]
 paint()
 if Act[key] then Act[key](State[key]) end
 end)
 end
-local minus = make("TextButton", window, 8, 242, 36, 28, "-")
-local bar = make("TextButton", window, 50, 242, 260, 28, "")
-local plus = make("TextButton", window, 316, 242, 36, 28, "+")
-local fill = make("Frame", bar, 0, 24, 0, 4)
-fill.BackgroundColor3 = WHITE
-fill.BorderSizePixel = 0
+toggle("FARM", 1, "Auto Fishing", "Casts by itself and follows bubbles", "Fish")
+toggle("FARM", 2, "Auto Equip Best Fish", "Puts your best fish on the plot", "Equip")
+toggle("FARM", 3, "Auto Sell All", "Sells your backpack on a timer", "Sell")
+toggle("SHOP", 1, "Auto Buy Drink", "Buys a luckier drink when you can", "Drink")
+toggle("SHOP", 2, "Auto Buy Basket", "Buys a bigger basket when you can", "Basket")
+toggle("SHOP", 3, "Auto Buy Zone", "Unlocks the next zone and teleports there", "Zone")
+toggle("SHOP", 4, "Auto Upgrade Plot", "Buys the upgrade on your board", "Upgrade")
+toggle("COLLECT", 1, "Auto Collect Cash", "Picks up the money on your pads", "Collect")
+toggle("COLLECT", 2, "Auto Claim Daily Reward", "Claims the daily gift", "Daily")
+toggle("COLLECT", 3, "Auto Claim Index", "Claims every index reward", "Index")
+local sellCard = frame(pages.FARM, 0, 135, INNER, 44, CARD, 9)
+stroke(sellCard, 0.9)
+local sellText = text(sellCard, 12, 4, 220, 16, "", 11)
+local sellNow = button(sellCard, INNER - 90, 3, 80, 17, "SELL NOW", 9, 6)
+stroke(sellNow, 0.7)
+local minus = button(sellCard, 10, 22, 30, 18, "-", 15, 6)
+local plus = button(sellCard, INNER - 40, 22, 30, 18, "+", 15, 6)
+stroke(minus, 0.7)
+stroke(plus, 0.7)
+local barWidth = INNER - 96
+local bar = button(sellCard, 48, 22, barWidth, 18, "", 1, 6)
+bar.BackgroundTransparency = 1
+local rail = frame(bar, 0, 7, barWidth, 4, OFF, 2)
+local fill = frame(rail, 0, 0, 0, 4, WHITE, 2)
+local knob = frame(rail, 0, -4, 12, 12, WHITE, 6)
 local function timeText(seconds)
 if seconds <= 0 then return "0s (each catch)" end
 if seconds < 60 then return seconds .. "s" end
@@ -114,73 +233,137 @@ end
 local function setSell(value)
 value = math.floor(value / 10 + 0.5) * 10
 State.SellEvery = math.max(0, math.min(120, value))
-bar.Text = "Sell every: " .. timeText(State.SellEvery)
-fill.Size = UDim2.new(State.SellEvery / 120, 0, 0, 4)
+local part = State.SellEvery / 120
+sellText.Text = "Sell every: " .. timeText(State.SellEvery)
+fill.Size = UDim2.new(part, 0, 0, 4)
+knob.Position = UDim2.new(part, -6, 0, -4)
 end
 setSell(State.SellEvery)
 connect(minus.MouseButton1Click, function() setSell(State.SellEvery - 10) end)
 connect(plus.MouseButton1Click, function() setSell(State.SellEvery + 10) end)
-connect(bar.InputBegan, function(i)
-if i.UserInputType ~= Enum.UserInputType.Touch and i.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-local width = bar.AbsoluteSize.X
-if width > 0 then setSell((i.Position.X - bar.AbsolutePosition.X) / width * 120) end
-end)
-local sellNow = make("TextButton", window, 8, 276, 170, 28, "SELL ALL NOW")
-local copyButton = make("TextButton", window, 182, 276, 170, 28, "COPY REPORT")
 connect(sellNow.MouseButton1Click, function() if Act.SellNow then Act.SellNow() end end)
-local problem = nil
+local sliding = nil
+local function follow(x)
+local width = bar.AbsoluteSize.X
+if width > 0 then setSell((x - bar.AbsolutePosition.X) / width * 120) end
+end
+connect(bar.InputBegan, function(i)
+if isPress(i) then
+sliding = i
+follow(i.Position.X)
+end
+end)
+connect(UIS.InputChanged, function(i)
+if sliding and (i == sliding or (sliding.UserInputType == Enum.UserInputType.MouseButton1
+and i.UserInputType == Enum.UserInputType.MouseMovement)) then
+follow(i.Position.X)
+end
+end)
+connect(UIS.InputEnded, function(i)
+if sliding and (i == sliding or i.UserInputType == Enum.UserInputType.MouseButton1) then sliding = nil end
+end)
+local infoCard = frame(pages.INFO, 0, 0, INNER, 134, CARD, 9)
+stroke(infoCard, 0.9)
+local info = text(infoCard, 12, 8, INNER - 24, 118, "Loading...", 11)
+set(info, "Font", Enum.Font.Gotham)
+set(info, "TextYAlignment", Enum.TextYAlignment.Top)
+set(info, "TextWrapped", true)
+local copyButton = button(pages.INFO, 0, 142, INNER, 32, "COPY REPORT", 11, 9)
+stroke(copyButton, 0.6)
+local dot = frame(window, 14, HEIGHT - 17, 6, 6, SOFT, 3)
+local status = text(window, 26, HEIGHT - 23, 270, 18, "Starting...", 10, SOFT)
+set(status, "Font", Enum.Font.Gotham)
+set(status, "TextTruncate", Enum.TextTruncate.AtEnd)
+local counter = text(window, WIDTH - 112, HEIGHT - 23, 100, 18, "CAUGHT  0", 10)
+set(counter, "TextXAlignment", Enum.TextXAlignment.Right)
+selectTab("FARM")
 connect(copyButton.MouseButton1Click, function()
-local text = problem or "[iWiseeHUB Lite] features are still loading"
+local content = problem or "[iWiseeHUB] features are still loading"
 if Act.Report then
 local ok, value = pcall(Act.Report)
-text = ok and value or (text .. "\nreport failed: " .. tostring(value))
+content = ok and value or (content .. "\nreport failed: " .. tostring(value))
 end
 local copy = setclipboard or toclipboard
-if copy and pcall(copy, text) then
+if copy and pcall(copy, content) then
 toast("Report", "copied, paste it in the chat")
 else
 toast("Report", "clipboard is not supported")
-print(text)
+print(content)
 end
 status.Text = notice
 end)
-local function setVisible(on)
-window.Visible = on
-floating.Visible = not on
+local floating = button(Gui, 0, 0, 46, 46, "iW", 15, 23)
+floating.Position = UDim2.new(0, 12, 0.32, 0)
+floating.BackgroundColor3 = BLACK
+floating.Visible = false
+italic(floating, "iW")
+stroke(floating, 0.25, 1.5)
+local floatMoved = draggable(floating, floating)
+local function flip()
+window.Visible = not window.Visible
 end
-connect(hideButton.MouseButton1Click, function() setVisible(false) end)
-connect(floating.MouseButton1Click, function() setVisible(true) end)
+connect(floating.MouseButton1Click, function()
+if not floatMoved() then flip() end
+end)
+connect(hideButton.MouseButton1Click, flip)
+connect(UIS.InputBegan, function(i, typing)
+if not typing and i.KeyCode == Enum.KeyCode.RightShift then flip() end
+end)
 local closeAsked = -100
 connect(closeButton.MouseButton1Click, function()
 if os.clock() - closeAsked < 2 then
 env.IWISEE_UNLOAD()
 else
 closeAsked = os.clock()
-closeButton.Text = "X?"
-task.delay(2, function() if alive() then closeButton.Text = "X" end end)
+closeButton.Text = "?"
+task.delay(2, function() if alive() then closeButton.Text = "×" end end)
 end
 end)
-connect(UIS.InputBegan, function(i, typing)
-if not typing and i.KeyCode == Enum.KeyCode.RightShift then setVisible(not window.Visible) end
-end)
-local dragInput, dragStart, windowStart = nil, nil, nil
-connect(title.InputBegan, function(i)
-if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-dragInput, dragStart, windowStart = i, i.Position, window.Position
+local shown = false
+local function showWindow()
+pcall(function() loadingGui:Destroy() end)
+if shown or not alive() then return end
+shown = true
+window.Visible = true
+floating.Visible = true
 end
-end)
-connect(UIS.InputChanged, function(i)
-if not dragInput then return end
-if i == dragInput or (dragInput.UserInputType == Enum.UserInputType.MouseButton1
-and i.UserInputType == Enum.UserInputType.MouseMovement) then
-local dx, dy = i.Position.X - dragStart.X, i.Position.Y - dragStart.Y
-window.Position = UDim2.new(windowStart.X.Scale, windowStart.X.Offset + dx,
-windowStart.Y.Scale, windowStart.Y.Offset + dy)
+task.spawn(function()
+local ok = pcall(function()
+loadingGui = screen("iWiseeHubLoading", 1000000)
+local shade = new("Frame", loadingGui, {
+Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+BackgroundTransparency = 0.35, BorderSizePixel = 0,
+})
+local card = frame(shade, 0, 0, 290, 158, BLACK, 16)
+set(card, "AnchorPoint", Vector2.new(0.5, 0.5))
+card.Position = UDim2.new(0.5, 0, 0.5, 0)
+stroke(card, 0.7)
+local badge = frame(card, 123, 16, 44, 44, WHITE, 12)
+local letters = text(badge, 0, 0, 44, 44, "iW", 19, BLACK)
+letters.TextXAlignment = Enum.TextXAlignment.Center
+italic(letters, "iW")
+local name = text(card, 0, 68, 290, 26, "iWiseeHUB", 23)
+name.TextXAlignment = Enum.TextXAlignment.Center
+italic(name, "iWiseeHUB")
+local game_ = text(card, 0, 96, 290, 12, "M U D   F I S H I N G", 9, SOFT)
+game_.TextXAlignment = Enum.TextXAlignment.Center
+local back = frame(card, 35, 122, 220, 3, OFF, 2)
+local front = frame(back, 0, 0, 0, 3, WHITE, 2)
+local stepText = text(card, 0, 132, 290, 14, "", 9, SOFT)
+stepText.TextXAlignment = Enum.TextXAlignment.Center
+local steps = { "Building interface", "Preparing features", "Ready" }
+for i = 1, 36 do
+front.Size = UDim2.new(i / 36, 0, 0, 3)
+stepText.Text = steps[math.min(3, math.floor((i - 1) / 12) + 1)]
+task.wait(0.04)
+if not alive() then return end
 end
+task.wait(0.2)
 end)
-connect(UIS.InputEnded, function(i)
-if i == dragInput or i.UserInputType == Enum.UserInputType.MouseButton1 then dragInput = nil end
+if not ok then warn("[iWiseeHUB] loading screen skipped") end
+showWindow()
 end)
+task.delay(8, showWindow) -- never stay hidden
 local function features()
 local CollectionService = game:GetService("CollectionService")
 local G = {}
@@ -1177,7 +1360,7 @@ local executor = "Unknown"
 pcall(function() executor = tostring((identifyexecutor or getexecutorname)()) end)
 local function report()
 local lines = {
-"[iWiseeHUB Lite] executor " .. executor .. " | place " .. tostring(game.PlaceId),
+"[iWiseeHUB Mud Fishing v3] executor " .. executor .. " | place " .. tostring(game.PlaceId),
 "data: " .. Data.source .. " | cash: " .. tostring(Data.cash()) .. " | status: " .. S.status,
 }
 local remotes = {}
@@ -1267,21 +1450,19 @@ every("Zone", 4, zoneStep)
 every("Daily", 600, claimDaily)
 every("Index", 30, claimIndex)
 loop(0.6, function()
-local second
-if os.clock() - noticeAt < 4 then
-second = notice
-elseif State.Zone then
-second = "Zone: " .. S.zoneNote
-elseif State.Upgrade then
-second = "Plot: " .. S.plotNote
-elseif State.Drink then
-second = "Drink: " .. S.shopNote
-else
+local main = State.Fish and (S.status:sub(1, 1):upper() .. S.status:sub(2)) or (S.ready and "Ready. Turn on what you need." or "Connecting to the game...")
+status.Text = (os.clock() - noticeAt < 4) and notice or main
+dot.BackgroundColor3 = S.ready and WHITE or SOFT
+counter.Text = "CAUGHT  " .. S.caught
 local cash = Data.cash()
-second = "Cash: " .. (cash and G.short(cash) or "unknown")
-end
-local first = State.Fish and ("Fishing: " .. S.status) or (S.ready and "Ready. Turn on what you need." or "Connecting to the game...")
-status.Text = first .. "\n" .. second .. "\nCaught " .. S.caught .. "  |  sold " .. S.sold .. "  |  sell: " .. S.sellNote
+info.Text = "Player: " .. LP.Name .. "  |  Executor: " .. executor
+.. "\nCash: " .. (cash and G.short(cash) or "unknown")
+.. "\nCaught " .. S.caught .. "  |  empty " .. S.empty .. "  |  sold " .. S.sold
+.. "\nSell: " .. S.sellNote
+.. "\nPlot: " .. S.plotNote
+.. "\nDrink: " .. S.shopNote
+.. "\nZone: " .. S.zoneNote
+.. "\nHide: round iW button or RightShift. Anti AFK on."
 end)
 local function nudge()
 pcall(function()
@@ -1329,8 +1510,9 @@ pcall(function() trace = debug.traceback() end)
 return tostring(err) .. "\n" .. trace
 end)
 if not ok then
-problem = "[iWiseeHUB Lite] features failed\n" .. tostring(message)
+problem = "[iWiseeHUB] features failed\n" .. tostring(message)
 warn(problem)
-status.Text = "ERROR (tap COPY REPORT):\n" .. string.sub(tostring(message), 1, 140)
+status.Text = "ERROR: open INFO, tap COPY REPORT"
+info.Text = "ERROR\n" .. string.sub(tostring(message), 1, 300)
 end
 -- END iWiseeHUB
