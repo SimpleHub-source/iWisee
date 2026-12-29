@@ -10,11 +10,9 @@ return {
     { name = "STARZ", file = "iWiseeHub_STARZ.lua", match = { "starz" }, ids = {} },
     { name = "Open Container For Pets", file = "iWiseeHub_OpenContainer.lua", match = { "open container" }, ids = {} },
     { name = "Mud Fishing", file = "iWiseeHub_MudFishing_v3.lua", match = { "mud fishing" }, ids = {} },
-    { name = "Pull An Animal", file = "iWiseeHub_PullAnAnimal.lua", match = { "pull an animal" }, ids = {} },
     { name = "Hoop For NBA Stars", file = "iWiseeHub_HoopForNBA.lua", match = { "for nba", "hoop for" }, ids = {} },
     { name = "Run A Racetrack", file = "iWiseeHub_RunARacetrack.lua", match = { "run a racetrack" }, ids = {} },
     { name = "Deep Ice Fishing", file = "iWiseeHub_DeepIceFishing.lua", match = { "deep ice fishing" }, ids = {} },
     { name = "Bloxy Crossing", file = "iWiseeHub_BloxyCrossing.lua", match = { "bloxy crossing" }, ids = {} },
     { name = "Crack A Rock", file = "iWiseeHub_CrackARock.lua", match = { "crack a rock" }, ids = {} },
-    { name = "Fight And Catch Animal", file = "iWiseeHub_FightCatchAnimal.lua", match = { "fight and catch" }, ids = {} },
 }
